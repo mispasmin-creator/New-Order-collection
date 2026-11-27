@@ -26,6 +26,17 @@ import { Loader2, CheckSquare, XCircle, LayoutList, Truck, ChevronDown, ChevronR
 import { exportToExcel } from "@/lib/exportUtils"
 import { groupRowsByPo } from "@/lib/workflowGrouping"
 
+// po_logistics_plans timestamps are stored in UTC without a zone suffix
+const formatUtcDate = (value) => {
+  if (!value) return "—"
+  const str = String(value)
+  const date = new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(str) ? str : `${str}Z`)
+  if (isNaN(date.getTime())) return str
+  const day = String(date.getDate()).padStart(2, "0")
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  return `${day}/${month}/${date.getFullYear()}`
+}
+
 export default function LogisticsApproval({ user }) {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
@@ -108,10 +119,41 @@ export default function LogisticsApproval({ user }) {
 
       const { data, error } = await query
       if (error) throw error
-      
+
+      // Planned = when the logistics plan was arranged (plan created_at),
+      // Actual = when it was approved (plan updated_at, set by handleApprove)
+      const orderIds = (data || []).map(row => row.id)
+      const rowPlanIds = {}
+      const plansById = {}
+      if (orderIds.length > 0) {
+        const { data: splitsData } = await supabase
+          .from("po_logistics_splits")
+          .select("po_id, plan_id")
+          .in("po_id", orderIds)
+        ;(splitsData || []).forEach(s => {
+          if (!s.plan_id) return
+          if (!rowPlanIds[s.po_id]) rowPlanIds[s.po_id] = new Set()
+          rowPlanIds[s.po_id].add(s.plan_id)
+        })
+        const planIds = [...new Set((splitsData || []).map(s => s.plan_id).filter(Boolean))]
+        if (planIds.length > 0) {
+          const { data: plansData } = await supabase
+            .from("po_logistics_plans")
+            .select("id, status, created_at, updated_at")
+            .in("id", planIds)
+          ;(plansData || []).forEach(p => { plansById[p.id] = p })
+        }
+      }
+      ;(data || []).forEach(row => {
+        const plan = plansById[row.approved_logistics_plan_id] ||
+          [...(rowPlanIds[row.id] || [])].map(id => plansById[id]).filter(Boolean).sort((a, b) => b.id - a.id)[0]
+        row.logisticsPlannedAt = plan?.created_at || null
+        row.logisticsApprovedAt = plan?.status === "Approved" && plan.updated_at !== plan.created_at ? plan.updated_at : null
+      })
+
       const pending = []
       const history = []
-      
+
       ;(data || []).forEach(row => {
         if (row.logistics_status === "Approved") {
           history.push(row)
@@ -286,7 +328,7 @@ export default function LogisticsApproval({ user }) {
       if (isFullyAllocated) {
         const { error: planError } = await supabase
           .from("po_logistics_plans")
-          .update({ status: "Approved" })
+          .update({ status: "Approved", updated_at: new Date().toISOString() })
           .eq("id", plan.id)
         if (planError) throw planError
       }
@@ -488,13 +530,15 @@ export default function LogisticsApproval({ user }) {
                 <TableHead>PO Number</TableHead>
                 <TableHead>Party Name</TableHead>
                 <TableHead>Firm</TableHead>
+                <TableHead>Planned</TableHead>
+                {activeTab === "history" && <TableHead>Actual</TableHead>}
                 <TableHead className="text-right px-6">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {groupedOrders.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-32 text-center text-gray-500">
+                  <TableCell colSpan={7} className="h-32 text-center text-gray-500">
                     {searchTerm || filterFirm !== "all" || filterParty !== "all" 
                       ? "No matching orders found" 
                       : activeTab === "pending" ? "No orders pending approval" : "No approval history found"}
@@ -512,6 +556,14 @@ export default function LogisticsApproval({ user }) {
                         <TableCell className="font-semibold text-gray-900">{group.poNumber}</TableCell>
                         <TableCell className="text-gray-700">{group.partyName}</TableCell>
                         <TableCell className="text-gray-600">{group.rows[0]?.["Firm Name"]}</TableCell>
+                        <TableCell className="text-gray-600">
+                          {formatUtcDate(group.rows.map(r => r.logisticsPlannedAt).filter(Boolean).sort().pop())}
+                        </TableCell>
+                        {activeTab === "history" && (
+                          <TableCell className="text-gray-600">
+                            {formatUtcDate(group.rows.map(r => r.logisticsApprovedAt).filter(Boolean).sort().pop())}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right px-6">
                           {activeTab === "pending" ? (
                             <Button 
@@ -536,7 +588,7 @@ export default function LogisticsApproval({ user }) {
 
                       {isExpanded && (
                         <TableRow>
-                          <TableCell colSpan={5} className="p-0 border-b border-slate-200">
+                          <TableCell colSpan={7} className="p-0 border-b border-slate-200">
                             <div className="bg-slate-50/80 px-6 py-4 space-y-3">
                               {group.rows.map((order) => (
                                 <div key={order.id} className="bg-white border border-gray-200 rounded-lg p-4">

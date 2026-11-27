@@ -428,8 +428,12 @@ export default function UnifiedLogistics({ user, mode = "bilty" }) {
   }, [shipments])
 
   // Formatting helpers
+  // Bilty Update only: Planned 3 on both tabs, Actual3 on History
+  const showBiltyDates = !isReceiptMode
+  const showBiltyActual = !isReceiptMode && activeTab === "history"
+
   const formatDate = (dateStr) => {
-    if (!dateStr || dateStr.trim() === "") return "N/A"
+    if (!dateStr || String(dateStr).trim() === "") return "N/A"
     try {
       const date = new Date(dateStr)
       return isNaN(date.getTime()) ? dateStr : format(date, "MMM d, yyyy")
@@ -781,6 +785,8 @@ export default function UnifiedLogistics({ user, mode = "bilty" }) {
                 <TableHead>Action</TableHead>
                 <TableHead>Invoice / Shipment</TableHead>
                 <TableHead>Bill Date</TableHead>
+                {showBiltyDates && <TableHead>Planned</TableHead>}
+                {showBiltyActual && <TableHead>Actual</TableHead>}
                 <TableHead>Firm Name</TableHead>
                 <TableHead>Party</TableHead>
                 <TableHead>Transporter Type</TableHead>
@@ -797,7 +803,7 @@ export default function UnifiedLogistics({ user, mode = "bilty" }) {
             <TableBody>
               {groupedShipments.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={isReceiptMode ? 15 : 14} className="h-32 text-center text-gray-500">No shipments found for this tab.</TableCell>
+                  <TableCell colSpan={(isReceiptMode ? 15 : 14) + (showBiltyDates ? 1 : 0) + (showBiltyActual ? 1 : 0)} className="h-32 text-center text-gray-500">No shipments found for this tab.</TableCell>
                 </TableRow>
               ) : (
                 groupedShipments.map((group, gi) => {
@@ -845,6 +851,8 @@ export default function UnifiedLogistics({ user, mode = "bilty" }) {
                           </div>
                         </TableCell>
                         <TableCell className="text-sm text-gray-600">{formatDate(group.rows[0]?.billDate)}</TableCell>
+                        {showBiltyDates && <TableCell className="text-sm text-gray-600">{formatDate(group.rows[0]?.["Planned 3"])}</TableCell>}
+                        {showBiltyActual && <TableCell className="text-sm text-gray-600">{formatDate(group.rows[0]?.Actual3)}</TableCell>}
                         <TableCell className="text-sm font-medium text-gray-700">{group.firmName || group.rows[0]?.firmName || "—"}</TableCell>
                         <TableCell className="text-sm font-medium">{group.partyName}</TableCell>
                         <TableCell className="text-sm text-gray-600">
@@ -906,6 +914,8 @@ export default function UnifiedLogistics({ user, mode = "bilty" }) {
                           <TableCell />
                           <TableCell className="py-2 text-xs text-gray-500 font-mono">{s.orderNo}</TableCell>
                           <TableCell className="py-2 text-sm text-gray-600">{formatDate(s.billDate)}</TableCell>
+                          {showBiltyDates && <TableCell className="py-2 text-sm text-gray-600">{formatDate(s["Planned 3"])}</TableCell>}
+                          {showBiltyActual && <TableCell className="py-2 text-sm text-gray-600">{formatDate(s.Actual3)}</TableCell>}
                           <TableCell className="py-2 text-sm text-gray-700 font-medium">{s.firmName || "—"}</TableCell>
                           <TableCell className="py-2 text-sm text-gray-700">{s.productName}</TableCell>
                           <TableCell className="py-2 text-sm text-gray-600">{s.typeOfTransporting || "—"}</TableCell>

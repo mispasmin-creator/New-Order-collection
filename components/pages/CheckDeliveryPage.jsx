@@ -108,6 +108,8 @@ export default function CheckDeliveryPage({ user }) {
         contactPersonName: order["Contact Person Name"] || "",
         address: order["Address"] || "",
         specificConcern: order["Specific Concern"] || "",
+        // Planned = previous stage's actual (Received Accounts)
+        plannedDate: order["Actual 2"] || "",
         checkDeliveryActual: order["check_delivery_actual"] || "",
         inStockOrNot: order["check_delivery_in_stock_or_not"] || "",
         orderNumberProduction: order["check_delivery_production_order_no"] || "",
@@ -378,12 +380,14 @@ export default function CheckDeliveryPage({ user }) {
                 <TableHead>Party</TableHead>
                 <TableHead>Firm</TableHead>
                 <TableHead>Products</TableHead>
+                <TableHead>Planned</TableHead>
+                {activeTab === "history" && <TableHead>Actual</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {groupedDisplayRows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={activeTab === "pending" ? 5 : 4} className="text-center py-8 text-gray-500">
+                  <TableCell colSpan={6} className="text-center py-8 text-gray-500">
                     No rows found
                   </TableCell>
                 </TableRow>
@@ -423,11 +427,15 @@ export default function CheckDeliveryPage({ user }) {
                             {group.rows.length} product{group.rows.length > 1 ? "s" : ""}
                           </span>
                         </TableCell>
+                        <TableCell className="text-slate-600">{formatDate(group.rows[0]?.plannedDate) || "—"}</TableCell>
+                        {activeTab === "history" && (
+                          <TableCell className="text-slate-600">{formatDate(group.rows[0]?.checkDeliveryActual) || "—"}</TableCell>
+                        )}
                       </TableRow>
 
                       {isExpanded && (
                         <TableRow>
-                          <TableCell colSpan={activeTab === "pending" ? 5 : 4} className="p-0 border-b border-slate-200">
+                          <TableCell colSpan={6} className="p-0 border-b border-slate-200">
                             <div className="bg-slate-50/80 px-6 py-4 space-y-3">
                               {group.rows.map((row) => (
                                 <div key={row.id} className="bg-white border border-gray-200 rounded-lg p-4">

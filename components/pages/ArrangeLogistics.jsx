@@ -64,6 +64,18 @@ const getSplitDisplayRateType = (split, allSplits) => {
   return matching?.vehicle_details || null;
 };
 
+// po_logistics_plans.created_at is stored in UTC without a zone suffix,
+// while ORDER RECEIPT timestamps are IST wall-clock strings.
+const formatDate = (value, { utc = false } = {}) => {
+  if (!value) return "—";
+  const str = String(value);
+  const date = new Date(utc && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(str) ? `${str}Z` : str);
+  if (isNaN(date.getTime())) return str;
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${day}/${month}/${date.getFullYear()}`;
+};
+
 export default function ArrangeLogistics({ user }) {
   const [activeTab, setActiveTab] = useState("pending");
   const [pendingOrders, setPendingOrders] = useState([]);
@@ -188,18 +200,37 @@ export default function ArrangeLogistics({ user }) {
       if (orderIds.length > 0) {
         const { data: splitsData, error: splitsError } = await supabase
           .from("po_logistics_splits")
-          .select("po_id, transporter_name, vehicle_details, rate")
+          .select("po_id, plan_id, transporter_name, vehicle_details, rate")
           .in("po_id", orderIds);
         if (!splitsError && splitsData) {
           splits = splitsData;
         }
       }
 
+      // Arrangement time = creation time of the logistics plan(s) the row's splits belong to
+      const planIds = [...new Set(splits.map((s) => s.plan_id).filter(Boolean))];
+      const planCreatedAt = {};
+      if (planIds.length > 0) {
+        const { data: plansData } = await supabase
+          .from("po_logistics_plans")
+          .select("id, created_at")
+          .in("id", planIds);
+        (plansData || []).forEach((p) => {
+          planCreatedAt[p.id] = p.created_at;
+        });
+      }
+
       const mappedOrders = (data || []).map((row) => {
         const rowSplits = splits.filter((s) => s.po_id === row.id);
+        const arrangedAt = rowSplits
+          .map((s) => planCreatedAt[s.plan_id])
+          .filter(Boolean)
+          .sort()
+          .pop() || null;
         return {
           ...row,
           splits: rowSplits,
+          arrangedAt,
         };
       });
 
@@ -532,6 +563,8 @@ export default function ArrangeLogistics({ user }) {
                 <TableHead>PO Number</TableHead>
                 <TableHead>Party Name</TableHead>
                 <TableHead>Firm</TableHead>
+                <TableHead>Planned</TableHead>
+                {activeTab === "history" && <TableHead>Actual</TableHead>}
                 <TableHead className="text-right px-6">Action</TableHead>
               </TableRow>
             </TableHeader>
@@ -539,7 +572,7 @@ export default function ArrangeLogistics({ user }) {
               {groupedOrders.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={5}
+                    colSpan={7}
                     className="h-32 text-center text-gray-500"
                   >
                     {searchTerm || filterFirm !== "all" || filterParty !== "all"
@@ -576,6 +609,17 @@ export default function ArrangeLogistics({ user }) {
                         <TableCell className="text-gray-600">
                           {group.rows[0]?.["Firm Name"]}
                         </TableCell>
+                        <TableCell className="text-gray-600">
+                          {formatDate(group.rows[0]?.check_delivery_actual)}
+                        </TableCell>
+                        {activeTab === "history" && (
+                          <TableCell className="text-gray-600">
+                            {formatDate(
+                              group.rows.map((r) => r.arrangedAt).filter(Boolean).sort().pop(),
+                              { utc: true },
+                            )}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right px-6">
                           {activeTab === "pending" ? (
                             <Button
@@ -601,7 +645,7 @@ export default function ArrangeLogistics({ user }) {
                       {isExpanded && (
                         <TableRow>
                           <TableCell
-                            colSpan={5}
+                            colSpan={7}
                             className="p-0 border-b border-slate-200"
                           >
                             <div className="bg-slate-50/80 px-6 py-4 space-y-3">
