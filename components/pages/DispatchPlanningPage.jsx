@@ -218,12 +218,13 @@ export default function DispatchPlanningPage({ user }) {
       let allSplitsData = allSplitsDataInit
       if (exFactoryToBypass.length > 0) {
         for (const order of exFactoryToBypass) {
-          // Guard against race condition: verify no Checked split already exists before inserting
+          // Guard against race condition: skip if any live split already exists — including one
+          // still Pending Approval from a manual Arrange Logistics submit — before inserting
           const { data: existingSplit } = await supabase
             .from("po_logistics_splits")
             .select("id")
             .eq("po_id", order.id)
-            .in("status", [STATUS_CHECKED, STATUS_DISPATCHED, "Logistic Completed"])
+            .neq("status", "Rejected")
             .limit(1)
           if (existingSplit?.length > 0) continue
 

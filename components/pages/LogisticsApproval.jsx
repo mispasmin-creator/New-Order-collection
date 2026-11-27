@@ -344,7 +344,9 @@ export default function LogisticsApproval({ user }) {
 
         const productQty = parseFloat(product.Quantity) || 0
         const totalApproved = (allSplits || []).reduce((sum, s) => sum + (parseFloat(s.allocated_qty) || 0), 0)
-        const isProductFullyApproved = Math.abs(totalApproved - productQty) < 0.01
+        // >= rather than ==: a product that ends up over-allocated (e.g. a duplicate plan)
+        // must still leave Pending Approval instead of getting stuck there
+        const isProductFullyApproved = totalApproved >= productQty - 0.01
 
         await supabase.from("ORDER RECEIPT").update({ 
           logistics_status: isProductFullyApproved ? "Approved" : "Pending Approval", 
